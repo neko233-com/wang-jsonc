@@ -2,25 +2,6 @@
 
 English | [简体中文](README-CN.md)
 
-JSONC (JSON with `//` / `/* */` comments and trailing commas) built on `wang-json`. String contents (including `//` inside URLs and escaped quotes) are preserved.
+Bounded JSONC preprocessing only: // line comments (CR/LF) and /* */ block comments outside strings, one trailing comma after a valid nonempty member/element. Replaces admitted bytes with spaces, preserving source UTF-8 byte offsets and line endings; does not splice tokens. Unterminated comments/strings, empty/duplicate commas and invalid JSON refuse. `CleanLimited(text,maxBytes)->Cleaned` returns Ok/Text/Error/At (source byte offset for preprocessing errors, -1 limits); default Clean/StripComments/StripTrailingCommas convenience returns empty on refusal or valid empty. StripTrailingCommas expects already comment-free text. `ParseLimited` delegates strict integer-only WangJson, including exact Unicode controls/int64, duplicate decoded keys, malformed grammar and limits. Default 1MiB, explicit ceiling 8MiB, depth64, default65536 tokens/max262144, ≤4096 keys/object. Stringify/StringifyLimited delegate exact checked WangJson writer. No float/exponent, full JSON5 or config execution.
 
-## API
-
-- `Parse(text) -> wjson.Doc`
-- `Clean(text) -> string` (`StripComments` + `StripTrailingCommas`)
-- `StripComments(text) -> string`, `StripTrailingCommas(text) -> string`
-- `Stringify(v) -> string`
-
-## Dependency example
-
-```toml
-[dependencies]
-jsonc = { git = "https://github.com/neko233-com/wang-jsonc", tag = "v0.1.0" }
-```
-
-## Test
-
-```bash
-wang test tests/JsonC.test.wang
-wang test --native tests/JsonC.test.wang
-```
+Use exact consumer alias `JsonCCodec` and `import JsonCCodec;`. Distribution name/origin unchanged. Exact WangJson lock commit 773cb30ac82968053c8108b3193bffce6f522b84. Main version0.2.0 corrects malformed legacy behavior; older tags unchanged. Actual CWANG=0 strict compiler19f2689062bb47d7bda30414ebe1b4c352696c47faf16c166d863b6e27d1cc55 root/test strict and 4/4 primary VM; no new native/platform claim.

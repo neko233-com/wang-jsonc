@@ -1,5 +1,5 @@
-import "../src/lib.wang" as jsonc;
-import wjson;
+import "../src/JsonC.wang" as JsonCCodec;
+import WangJson;
 
 @Version("1")
 
@@ -12,15 +12,15 @@ fn parses_comments_trailing_commas_and_preserves_strings(){
   "arr": [1, 2, 3,],
   "obj": {"ok": true,},
 }"#;
-    const doc = jsonc.Parse(src);
+    const doc = JsonCCodec.Parse(src);
     Assert(doc.Ok);
-    AssertEq(wjson.AsString(wjson.Get(doc.Root, "url")), "https://example.com/a//b");
-    const arr = wjson.Get(doc.Root, "arr");
-    AssertEq(wjson.Len(arr), 3);
-    AssertEq(wjson.AsInt(wjson.At(arr, 2)), 3);
-    const obj = wjson.Get(doc.Root, "obj");
-    Assert(wjson.AsBool(wjson.Get(obj, "ok")));
-    const back = wjson.Parse(wjson.Stringify(doc.Root));
+    AssertEq(WangJson.AsString(WangJson.Get(doc.Root, "url")), "https://example.com/a//b");
+    const arr = WangJson.Get(doc.Root, "arr");
+    AssertEq(WangJson.Len(arr), 3);
+    AssertEq(WangJson.AsInt(WangJson.At(arr, 2)), 3);
+    const obj = WangJson.Get(doc.Root, "obj");
+    Assert(WangJson.AsBool(WangJson.Get(obj, "ok")));
+    const back = WangJson.Parse(WangJson.Stringify(doc.Root));
     Assert(back.Ok);
 }
 
@@ -28,9 +28,40 @@ fn parses_comments_trailing_commas_and_preserves_strings(){
 fn clean_keeps_escaped_quotes_and_strict_parse_rejects_comments(){
     const dirty = r#"{"s":"a\"b,]",// c
 "n":1,}"#;
-    const clean = jsonc.Clean(dirty);
-    const doc = wjson.Parse(clean);
+    const clean = JsonCCodec.Clean(dirty);
+    const doc = WangJson.Parse(clean);
     Assert(doc.Ok);
-    AssertEq(wjson.AsString(wjson.Get(doc.Root, "s")), "a\"b,]");
-    Assert(!wjson.Parse(dirty).Ok);
+    AssertEq(WangJson.AsString(WangJson.Get(doc.Root, "s")), "a\"b,]");
+    Assert(!WangJson.Parse(dirty).Ok);
+}
+
+@Test
+fn CommentsPreserveTokenBoundariesAndLineEndings(){
+    const text=r#"{"a":1,/* 茶
+    note */"b":"a//b/*c*/",}"#;
+    const clean=JsonCCodec.CleanLimited(text,128);Assert(clean.Ok);
+    AssertEq(clean.Text.AsBytes().Len(),text.AsBytes().Len());
+    Assert(clean.Text.Contains("\n"));
+    const d=JsonCCodec.Parse(text);Assert(d.Ok);
+    AssertEq(WangJson.AsString(WangJson.Get(d.Root,"b")),"a//b/*c*/");
+    AssertEq(WangJson.AsInt(WangJson.Get(d.Root,"a")),1);
+    Assert(JsonCCodec.Parse("1//tail\r").Ok);
+    const bad=JsonCCodec.CleanLimited("a/* no close",128);
+    Assert(!bad.Ok);AssertEq(bad.At,1);AssertEq(bad.Error,"unterminated_comment");
+    for raw in ["[,]",r#"{"x":,}"#,"[1,,]","1/*c*/2","true//c\nfalse","[/*",r#"{"a":1,"\u0061":2,}"#]{
+        Assert(!JsonCCodec.Parse(raw).Ok);
+    }
+}
+@Test
+fn ExactUnicodeAndIntegerAndLimitDelegation(){
+    const d=JsonCCodec.Parse(r#"{"s":"\u0000\b\f\ud83d\ude00","n":-9223372036854775808,}"#);
+    Assert(d.Ok);AssertEq(WangJson.AsString(WangJson.Get(d.Root,"s")),"\u{0}\u{8}\u{c}😀");
+    AssertEq(WangJson.AsInt(WangJson.Get(d.Root,"n")),-9223372036854775807-1);
+    Assert(!JsonCCodec.Parse("9223372036854775808").Ok);
+    Assert(!JsonCCodec.Parse("1.5").Ok);
+    Assert(!JsonCCodec.ParseLimited("[1,]",3,4,8,4).Ok);
+    Assert(!JsonCCodec.ParseLimited("[1,]",4,0,8,4).Ok);
+    const wire=JsonCCodec.StringifyLimited(d.Root,128,8,16,8);Assert(wire.Ok);
+    Assert(WangJson.Parse(wire.Text).Ok);
+    Assert(!JsonCCodec.StringifyLimited(d.Root,2,8,16,8).Ok);
 }

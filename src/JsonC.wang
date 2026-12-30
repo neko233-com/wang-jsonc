@@ -1,0 +1,88 @@
+// JSONC surface: preserve source UTF-8 byte offsets while replacing
+// comments and one legal terminal comma with whitespace; strict WangJson
+// owns JSON grammar, duplicate keys, scalar decoding and DOM bounds.
+import WangJson;
+
+pub class Cleaned { Ok:bool; Text:string; Error:string; At:int32; }
+fn Fail(code:string,at:int32)->Cleaned{return new Cleaned{Ok:false,Text:"",Error:code,At:at};}
+fn Good(text:string)->Cleaned{return new Cleaned{Ok:true,Text:text,Error:"",At:-1};}
+fn Space(b:int32)->bool{return b==32||b==9||b==10||b==13;}
+
+fn StripCommentsChecked(text:string,maxBytes:int32)->Cleaned{
+    if(maxBytes<0||maxBytes>8388608){return Fail("invalid_limit",-1);}
+    if(text.Len()>maxBytes){return Fail("input_limit",-1);}
+    var data=text.AsBytes();
+    if(data.Len()>maxBytes){return Fail("input_limit",-1);}
+    var quoted=false;var escaped=false;var i:int32=0;var stringStart:int32=0;
+    while(i<data.Len()){
+        const b=data[i] as int32;
+        if(quoted){
+            if(escaped){escaped=false;}else if(b==92){escaped=true;}else if(b==34){quoted=false;}
+            i+=1;continue;
+        }
+        if(b==34){quoted=true;stringStart=i;i+=1;continue;}
+        if(b==47&&i+1<data.Len()&&data[i+1]==47){
+            data[i]=32;data[i+1]=32;i+=2;
+            while(i<data.Len()&&data[i]!=10&&data[i]!=13){data[i]=32;i+=1;}
+            continue;
+        }
+        if(b==47&&i+1<data.Len()&&data[i+1]==42){
+            const start=i;data[i]=32;data[i+1]=32;i+=2;var closed=false;
+            while(i<data.Len()){
+                if(data[i]==42&&i+1<data.Len()&&data[i+1]==47){data[i]=32;data[i+1]=32;i+=2;closed=true;break;}
+                if(data[i]!=10&&data[i]!=13){data[i]=32;}i+=1;
+            }
+            if(!closed){return Fail("unterminated_comment",start);}
+            continue;
+        }
+        i+=1;
+    }
+    if(quoted){return Fail("unterminated_string",stringStart);}
+    return Good(data.AsString());
+}
+
+fn StripCommasChecked(text:string,maxBytes:int32)->Cleaned{
+    if(maxBytes<0||maxBytes>8388608){return Fail("invalid_limit",-1);}
+    if(text.Len()>maxBytes){return Fail("input_limit",-1);}
+    var data=text.AsBytes();if(data.Len()>maxBytes){return Fail("input_limit",-1);}
+    var quoted=false;var escaped=false;var stringStart:int32=0;var previous:int32=-1;var i:int32=0;
+    while(i<data.Len()){
+        const b=data[i] as int32;
+        if(quoted){
+            if(escaped){escaped=false;}else if(b==92){escaped=true;}else if(b==34){quoted=false;previous=34;}
+            i+=1;continue;
+        }
+        if(b==34){quoted=true;stringStart=i;i+=1;continue;}
+        if(b==44){
+            var j=i+1;while(j<data.Len()&&Space(data[j] as int32)){j+=1;}
+            if(j<data.Len()&&(data[j]==93||data[j]==125)&&previous>=0&&previous!=91&&previous!=123&&previous!=44&&previous!=58){
+                data[i]=32;
+            }
+        }
+        if(!Space(b)){previous=b;}
+        i+=1;
+    }
+    if(quoted){return Fail("unterminated_string",stringStart);}
+    return Good(data.AsString());
+}
+
+pub fn CleanLimited(text:string,maxBytes:int32)->Cleaned{
+    const comments=StripCommentsChecked(text,maxBytes);
+    if(!comments.Ok){return comments;}
+    return StripCommasChecked(comments.Text,maxBytes);
+}
+
+pub fn StripComments(text:string)->string{return StripCommentsChecked(text,1048576).Text;}
+pub fn StripTrailingCommas(text:string)->string{return StripCommasChecked(text,1048576).Text;}
+pub fn Clean(text:string)->string{return CleanLimited(text,1048576).Text;}
+
+pub fn ParseLimited(text:string,maxBytes:int32,maxDepth:int32,maxTokens:int32,maxObjectKeys:int32)->WangJson.Doc{
+    const cleaned=CleanLimited(text,maxBytes);
+    if(!cleaned.Ok){return new WangJson.Doc{Ok:false,Root:WangJson.Null(),Error:cleaned.Error};}
+    return WangJson.ParseLimited(cleaned.Text,maxBytes,maxDepth,maxTokens,maxObjectKeys);
+}
+pub fn Parse(text:string)->WangJson.Doc{return ParseLimited(text,1048576,64,65536,4096);}
+pub fn Stringify(v:WangJson.JValue)->string{return WangJson.Stringify(v);}
+pub fn StringifyLimited(v:WangJson.JValue,maxBytes:int32,maxDepth:int32,maxValues:int32,maxObjectKeys:int32)->WangJson.Written{
+    return WangJson.StringifyLimited(v,maxBytes,maxDepth,maxValues,maxObjectKeys);
+}
